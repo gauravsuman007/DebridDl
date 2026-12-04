@@ -54,6 +54,14 @@ def run(image: str, provider: str, port: int) -> None:
         client.torrents_delete(torrent_hashes=HASH, delete_files=True)
         assert not client.torrents_info()
         print(f"{provider}: ok")
+        if provider == "torbox":
+            # With a password set, a wrong one must be refused.
+            bad = qbittorrentapi.Client(host=f"127.0.0.1:{port}", username="x", password="y")
+            try:
+                bad.auth_log_in()
+                raise AssertionError("wrong password accepted")
+            except qbittorrentapi.LoginFailed:
+                pass
         subprocess.run(["docker", "stats", "--no-stream", "--format", "memory: {{.MemUsage}}", name], check=True)
     finally:
         subprocess.run(["docker", "logs", name])

@@ -7,8 +7,8 @@ services:
       - "8080:8080"
     environment:
       TORBOX_API_KEY: ${TORBOX_API_KEY} # or REALDEBRID_ / ALLDEBRID_ / DEBRIDLINK_API_KEY
-      QBT_USERNAME: admin
-      QBT_PASSWORD: ${QBT_PASSWORD}
+      QBT_USERNAME: ${QBT_USERNAME:-} # both empty: no authentication
+      QBT_PASSWORD: ${QBT_PASSWORD:-}
       TAG_PATHS: "movies=/media/movies;tv=/media/tv"
     volumes:
       - ./data:/data

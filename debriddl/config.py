@@ -39,8 +39,7 @@ class Config:
     data_dir: Path = Path("/data")
     tag_paths: dict[str, str] = field(default_factory=dict)
     username: str = "admin"
-    password: str = ""
-    auth_disabled: bool = False
+    password: str = ""  # empty: no authentication
     host: str = "0.0.0.0"
     port: int = 8080
     concurrency: int = 2
@@ -77,9 +76,8 @@ class Config:
                 download_dir=Path(env.get("DOWNLOAD_DIR", "/downloads")),
                 data_dir=Path(env.get("DATA_DIR", "/data")),
                 tag_paths=parse_tag_paths(env.get("TAG_PATHS", "")),
-                username=env.get("QBT_USERNAME", "admin"),
+                username=env.get("QBT_USERNAME", "") or "admin",
                 password=env.get("QBT_PASSWORD", ""),
-                auth_disabled=flag("AUTH_DISABLED", "false"),
                 host=env.get("HOST", "0.0.0.0"),
                 port=int(env.get("PORT", "8080")),
                 concurrency=max(1, int(env.get("CONCURRENCY", "2"))),
@@ -91,6 +89,7 @@ class Config:
 
         if not config.api_key:
             raise ConfigError(f"{provider.upper()}_API_KEY is required")
-        if not config.password and not config.auth_disabled:
-            raise ConfigError("Set QBT_PASSWORD, or AUTH_DISABLED=true on a trusted network")
+        if env.get("QBT_USERNAME") and not config.password:
+            # Half a login must not silently leave the API open.
+            raise ConfigError("QBT_USERNAME is set but QBT_PASSWORD is empty")
         return config

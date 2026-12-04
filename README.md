@@ -26,8 +26,7 @@ download client pointing at this host and port.
 |---|---|---|
 | `TORBOX_API_KEY`, `REALDEBRID_API_KEY`, `ALLDEBRID_API_KEY`, `DEBRIDLINK_API_KEY` | | Key for your provider |
 | `DEBRID_PROVIDER` | the only key set | `torbox`, `realdebrid`, `alldebrid`, `debridlink` |
-| `QBT_USERNAME` / `QBT_PASSWORD` | `admin` / required | Login for the API |
-| `AUTH_DISABLED` | `false` | Allow requests without a login (trusted networks only) |
+| `QBT_USERNAME` / `QBT_PASSWORD` | empty | Login for the API (username defaults to `admin`). Leave both empty for no authentication: any login is then accepted. Only do that on a trusted network |
 | `DOWNLOAD_DIR` | `/downloads` | Base folder |
 | `TAG_PATHS` | | `tag=/path;tag2=/path2`, or JSON |
 | `DATA_DIR` | `/data` | Job database |

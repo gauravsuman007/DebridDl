@@ -34,8 +34,9 @@ class Units(unittest.TestCase):
     def test_config_requires_key_and_password(self):
         with self.assertRaises(ConfigError):
             Config.from_env({})
+        self.assertEqual(Config.from_env({"TORBOX_API_KEY": "k", "QBT_USERNAME": "", "QBT_PASSWORD": ""}).password, "")
         with self.assertRaises(ConfigError):
-            Config.from_env({"TORBOX_API_KEY": "k"})
+            Config.from_env({"TORBOX_API_KEY": "k", "QBT_USERNAME": "me"})
         self.assertEqual(Config.from_env({"TORBOX_API_KEY": "k", "QBT_PASSWORD": "p"}).provider, "torbox")
         both = {"TORBOX_API_KEY": "k", "ALLDEBRID_API_KEY": "a", "QBT_PASSWORD": "p"}
         with self.assertRaises(ConfigError):
@@ -127,6 +128,12 @@ class EndToEnd(unittest.TestCase):
             self.call("torrents/info")
         self.assertEqual(caught.exception.code, 403)
         self.assertEqual(self.call("auth/login", username="admin", password="no"), "Fails.")
+
+    def test_no_auth_when_unset(self):
+        self.config.password = ""
+        self.assertEqual(self.call("torrents/info"), [])
+        self.assertEqual(self.call("auth/login", username="wrong", password="wrong"), "Ok.")
+        self.assertEqual(self.call("torrents/info"), [])
 
     def test_add_download_delete(self):
         self.login()

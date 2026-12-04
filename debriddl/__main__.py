@@ -31,6 +31,8 @@ def main() -> int:
         return 2
     engine = Engine(config, store, provider)
     server = make_server(config, engine)
+    if not config.password:
+        logging.warning("QBT_PASSWORD is empty: the API accepts anyone who can reach it")
     engine.start()
 
     def shutdown(*_):

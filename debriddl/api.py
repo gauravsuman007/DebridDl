@@ -149,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def authorised(self) -> bool:
-        if self.server.config.auth_disabled:
+        if not self.server.config.password:
             return True
         cookie = SimpleCookie(self.headers.get("Cookie", ""))
         return "SID" in cookie and cookie["SID"].value in self.server.sessions
@@ -205,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
         config = self.server.config
         ok = hmac.compare_digest(params.get("username", "").encode(), config.username.encode())
         ok &= hmac.compare_digest(params.get("password", "").encode(), config.password.encode())
-        if not (ok or config.auth_disabled):
+        if config.password and not ok:
             self.server.stop_event.wait(1)
             return self.reply("Fails.")
         sid = secrets.token_urlsafe(24)
