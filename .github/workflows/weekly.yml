@@ -1,0 +1,82 @@
+name: weekly
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  published:
+    # The image people actually pull, not a fresh build.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt qbittorrent-api
+      - run: docker pull "ghcr.io/${GITHUB_REPOSITORY,,}:latest"
+      - run: python scripts/smoke.py "ghcr.io/${GITHUB_REPOSITORY,,}:latest"
+
+  upstream:
+    # Would the newest Riven code still work? Report it either way it has moved.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - id: sync
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/sync_upstream.py --update | tee changed.txt
+          [ -s changed.txt ] && echo "changed=true" >> "$GITHUB_OUTPUT" || true
+      - id: tests
+        if: steps.sync.outputs.changed
+        continue-on-error: true
+        run: python -m unittest -v
+      - name: Open an issue
+        if: steps.sync.outputs.changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.tests.outcome }}
+        run: |
+          title="Riven debrid code has changed (tests: $RESULT)"
+          if [ -z "$(gh issue list --state open --search "\"$title\" in:title" --json number -q '.[].number')" ]; then
+            { echo "Changed files:"; sed 's/^/- /' changed.txt; echo;
+              echo 'Run `python scripts/sync_upstream.py --update`, then the tests, and commit.'; } > body.md
+            gh issue create --title "$title" --body-file body.md
+          fi
+      - if: steps.tests.outcome == 'failure'
+        run: exit 1
+
+  accounts:
+    # Read-only login check against the real services, for whichever keys are set.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: python scripts/check_accounts.py
+        env:
+          TORBOX_API_KEY: ${{ secrets.TORBOX_API_KEY }}
+          REALDEBRID_API_KEY: ${{ secrets.REALDEBRID_API_KEY }}
+          ALLDEBRID_API_KEY: ${{ secrets.ALLDEBRID_API_KEY }}
+          DEBRIDLINK_API_KEY: ${{ secrets.DEBRIDLINK_API_KEY }}

@@ -1,0 +1,17 @@
+services:
+  debriddl:
+    image: ghcr.io/gauravsuman007/debriddl:latest
+    restart: unless-stopped
+    user: "1000:1000" # the owner of the folders below
+    ports:
+      - "8080:8080"
+    environment:
+      TORBOX_API_KEY: ${TORBOX_API_KEY} # or REALDEBRID_ / ALLDEBRID_ / DEBRIDLINK_API_KEY
+      QBT_USERNAME: admin
+      QBT_PASSWORD: ${QBT_PASSWORD}
+      TAG_PATHS: "movies=/media/movies;tv=/media/tv"
+    volumes:
+      - ./data:/data
+      - ./downloads:/downloads
+      - /path/to/movies:/media/movies
+      - /path/to/tv:/media/tv

@@ -1,0 +1,28 @@
+{
+  "sources": {
+    "riven": {
+      "repo": "rivenmedia/riven",
+      "branch": "main",
+      "commit": "ae94fea28dfbd7ed14b72d3829be6053193473f4",
+      "files": [
+        "program/services/downloaders/realdebrid.py",
+        "program/services/downloaders/alldebrid.py",
+        "program/services/downloaders/debridlink.py",
+        "program/services/streaming/exceptions/debrid_service_exception.py",
+        "program/utils/request.py"
+      ]
+    },
+    "riven-tpdb": {
+      "repo": "gauravsuman007/riven-tpdb",
+      "branch": "main",
+      "commit": "8c2bf4acd25657941551f021d90a3d69d100ee9e",
+      "files": [
+        "program/services/downloaders/torbox.py",
+        "program/services/downloaders/torbox_maintenance.py",
+        "program/services/downloaders/shared.py",
+        "program/services/downloaders/models.py",
+        "program/utils/time.py"
+      ]
+    }
+  }
+}
