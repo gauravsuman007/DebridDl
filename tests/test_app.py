@@ -16,6 +16,7 @@ from debriddl.engine import Engine
 from debriddl.paths import PathError, file_path, save_path
 from debriddl.store import Store
 from debriddl.providers import make_provider, redact
+from debriddl.settings import Settings
 from debriddl.torrent import parse_magnet, parse_torrent
 
 from .fake_debrid import CONTENT, FakeDebrid, point_at
@@ -32,8 +33,7 @@ class Units(unittest.TestCase):
             parse_tag_paths("a=relative")
 
     def test_config_requires_key_and_password(self):
-        with self.assertRaises(ConfigError):
-            Config.from_env({})
+        self.assertEqual(Config.from_env({}).api_key, "")  # set later in the web UI
         self.assertEqual(Config.from_env({"TORBOX_API_KEY": "k", "QBT_USERNAME": "", "QBT_PASSWORD": ""}).password, "")
         with self.assertRaises(ConfigError):
             Config.from_env({"TORBOX_API_KEY": "k", "QBT_USERNAME": "me"})
@@ -93,7 +93,9 @@ class EndToEnd(unittest.TestCase):
         )
         self.config.download_dir.mkdir()
         self.engine = Engine(self.config, Store(root / "db"), make_provider(self.config))
-        self.server = make_server(self.config, self.engine)
+        self.settings = Settings(self.config)
+        self.settings.engine = self.engine
+        self.server = make_server(self.config, self.engine, self.settings)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}/api/v2/"
         self.http = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -128,6 +130,45 @@ class EndToEnd(unittest.TestCase):
             self.call("torrents/info")
         self.assertEqual(caught.exception.code, 403)
         self.assertEqual(self.call("auth/login", username="admin", password="no"), "Fails.")
+
+    def save(self, **changes):
+        request = urllib.request.Request(
+            self.base.replace("/api/v2/", "/ui/settings"), json.dumps(changes).encode(),
+            {"Content-Type": "application/json"})
+        with self.http.open(request, timeout=10) as response:
+            return json.load(response)
+
+    def test_ui_and_settings(self):
+        with self.http.open(self.base.replace("/api/v2/", "/")) as response:
+            self.assertIn(b"<title>DebridDl</title>", response.read())
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.save(concurrency=3)
+        self.assertEqual(caught.exception.code, 403)
+        self.login()
+        folder = str(Path(self.tmp.name).resolve() / "shows")
+        view = self.save(concurrency=3, tag_paths={"tv": folder}, api_key="test-key")
+        self.assertEqual((view["concurrency"], view["tag_paths"]), (3, {"tv": folder}))
+        self.assertNotIn("test-key", json.dumps(view))
+        self.assertEqual(os.stat(self.settings.path).st_mode & 0o777, 0o600)
+        again = Config("", data_dir=self.config.data_dir, provider=self.PROVIDER)
+        Settings(again)
+        self.assertEqual((again.concurrency, again.api_key), (3, "test-key"))
+        for bad in ({"tag_paths": {"x": "relative"}}, {"provider": "nope"}):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.save(**bad)
+            self.assertEqual(caught.exception.code, 400)
+        # A form post from another website must not change anything.
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.http.open(self.base.replace("/api/v2/", "/ui/settings"), b"concurrency=9", timeout=10)
+        self.assertEqual(caught.exception.code, 415)
+
+    def test_unconfigured_refuses_torrents(self):
+        self.login()
+        self.engine.provider = None
+        self.engine.tick()
+        with self.assertRaises(urllib.error.HTTPError):
+            self.call("torrents/add", urls=MAGNET)
+        self.assertEqual(self.call("torrents/info"), [])
 
     def test_no_auth_when_unset(self):
         self.config.password = ""

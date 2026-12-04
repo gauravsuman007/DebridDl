@@ -9,7 +9,8 @@ from .api import make_server
 from .config import Config, ConfigError
 from .engine import Engine
 from .store import Store
-from .providers import make_provider, override_api_url
+from .providers import override_api_url
+from .settings import Settings
 
 
 def main() -> int:
@@ -24,13 +25,12 @@ def main() -> int:
         override_api_url(config.provider, url)
     config.data_dir.mkdir(parents=True, exist_ok=True)
     store = Store(config.data_dir / "debriddl.db")
-    try:
-        provider = make_provider(config)
-    except Exception as e:
-        logging.error("Could not start the %s client: %s", config.provider, e)
-        return 2
-    engine = Engine(config, store, provider)
-    server = make_server(config, engine)
+    settings = Settings(config)
+    engine = Engine(config, store, settings.connect())
+    settings.engine = engine
+    if engine.provider is None:
+        logging.warning("Not connected: %s. Set it up in the web UI.", settings.error)
+    server = make_server(config, engine, settings)
     if not config.password:
         logging.warning("QBT_PASSWORD is empty: the API accepts anyone who can reach it")
     engine.start()

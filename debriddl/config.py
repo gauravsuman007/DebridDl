@@ -48,6 +48,7 @@ class Config:
     throttle_delay: float = 600
     max_retries: int = 20
     remove_remote: bool = True
+    keys: dict[str, str] = field(default_factory=dict)  # from the environment
 
     @classmethod
     def from_env(cls, env=None) -> "Config":
@@ -60,9 +61,9 @@ class Config:
         provider = env.get("DEBRID_PROVIDER", "").strip().lower()
         if not provider:
             present = [name for name, key in keys.items() if key]
-            if len(present) != 1:
+            if len(present) > 1:
                 raise ConfigError("Set exactly one <PROVIDER>_API_KEY, or choose with DEBRID_PROVIDER")
-            provider = present[0]
+            provider = present[0] if present else "torbox"
         if provider not in PROVIDER_NAMES:
             raise ConfigError(f"DEBRID_PROVIDER must be one of {', '.join(PROVIDER_NAMES)}")
         api_key = keys[provider]
@@ -70,6 +71,7 @@ class Config:
         try:
             config = cls(
                 api_key=api_key,
+                keys=keys,
                 provider=provider,
                 proxy_url=env.get("PROXY_URL", "").strip(),
                 torbox_maintenance=flag("TORBOX_MAINTENANCE", "false"),
@@ -87,8 +89,6 @@ class Config:
         except (ValueError, AttributeError) as e:
             raise ConfigError(f"Invalid configuration: {e}") from e
 
-        if not config.api_key:
-            raise ConfigError(f"{provider.upper()}_API_KEY is required")
         if env.get("QBT_USERNAME") and not config.password:
             # Half a login must not silently leave the API open.
             raise ConfigError("QBT_USERNAME is set but QBT_PASSWORD is empty")

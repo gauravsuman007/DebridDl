@@ -52,6 +52,8 @@ class Engine:
             thread.join(timeout=5)
 
     def add(self, infohash, name, *, torrent=None, tags=(), category="", requested="", paused=False):
+        if self.provider is None:
+            raise ProviderError("no debrid service is connected; set it up in the web UI", 503)
         with self._lock:
             if self.store.get("job", infohash):
                 return
@@ -67,6 +69,7 @@ class Engine:
                 "state": "remote",
                 "paused": paused,
                 "torrent_id": torrent_id,
+                "provider": self.config.provider,
                 "size": 0,
                 "downloaded": 0,
                 "remote_progress": 0.0,
@@ -81,6 +84,9 @@ class Engine:
                 self.store.put("tag", tag, True)
             if category and not self.store.get("category", category):
                 self.store.put("category", category, {"name": category, "savePath": ""})
+
+    def unfinished(self) -> bool:
+        return any(j["state"] != "complete" for j in self.store.all("job").values())
 
     def pause(self, infohash, paused: bool):
         with self._lock:
@@ -104,7 +110,9 @@ class Engine:
                 self._active[infohash].set()
             elif delete_files:
                 self._delete_files(job)
-        if self.config.remove_remote:
+        # A torrent added under another provider means nothing to this one.
+        same = job.get("provider", self.config.provider) == self.config.provider
+        if self.config.remove_remote and same and self.provider:
             try:
                 self.provider.remove(job)
             except Exception as e:
@@ -121,6 +129,8 @@ class Engine:
 
     def tick(self):
         """One pass: refresh from TorBox, then start any downloads that are ready."""
+        if self.provider is None:
+            return
         jobs = self.store.all("job")
         waiting = {h: j for h, j in jobs.items() if j["state"] == "remote"}
         if waiting:

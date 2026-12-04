@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DebridDl</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 16px; }
+  fieldset { border: 1px solid #8886; border-radius: 8px; margin: 0 0 16px; }
+  label { display: block; margin: 8px 0; }
+  input:not([type=checkbox]), select { font: inherit; box-sizing: border-box; width: 100%; padding: 6px; }
+  button { font: inherit; padding: 6px 14px; }
+  .row { display: flex; gap: 8px; margin: 6px 0; }
+  .row input:first-child { flex: 1; } .row input:nth-child(2) { flex: 2; }
+  .job { border-top: 1px solid #8886; padding: 8px 0; overflow-wrap: anywhere; }
+  progress { width: 100%; }
+  [hidden] { display: none !important; }
+</style>
+<h1>DebridDl</h1>
+
+<form id="login" hidden>
+  <label>Username <input name="username" autocomplete="username"></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+  <button>Log in</button> <span id="loginError"></span>
+</form>
+
+<main id="app" hidden>
+  <p id="status" role="status"></p>
+  <form id="settings">
+    <fieldset><legend>Debrid service</legend>
+      <label>Provider <select name="provider"></select></label>
+      <label>API key <input name="api_key" type="password" autocomplete="off"></label>
+      <label>Proxy for provider API calls <input name="proxy_url" placeholder="none"></label>
+      <label><input type="checkbox" name="torbox_maintenance"> TorBox housekeeping (pauses and stops torrents on the account)</label>
+    </fieldset>
+    <fieldset><legend>Folders per tag or category</legend>
+      <p>Everything else goes under <code id="base"></code>. The first matching row wins.</p>
+      <div id="paths"></div>
+      <button type="button" id="addPath">Add folder</button>
+    </fieldset>
+    <fieldset><legend>Downloads</legend>
+      <label>Torrents downloading at once <input name="concurrency" type="number" min="1" max="16" required></label>
+      <label>Seconds between provider checks <input name="poll_interval" type="number" min="5" max="3600" step="any" required></label>
+      <label><input type="checkbox" name="remove_remote"> Deleting a torrent also deletes it at the provider</label>
+    </fieldset>
+    <button>Save</button> <span id="saved" role="status"></span>
+  </form>
+
+  <h2>Torrents</h2>
+  <form id="add" class="row">
+    <input name="urls" placeholder="Magnet or torrent link" required>
+    <input name="tags" placeholder="Tags">
+    <button>Add</button>
+  </form>
+  <p id="addError" role="status"></p>
+  <div id="jobs"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const form = $("settings");
+let keysSet = {};
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  if (response.status === 403) { $("app").hidden = true; $("login").hidden = false; }
+  const text = await response.text();
+  if (!response.ok) throw new Error(text);
+  return text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text;
+}
+const post = (path, data) => api(path, { method: "POST", body: new URLSearchParams(data) });
+
+function element(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function pathRow(tag = "", path = "") {
+  const row = element("div", { className: "row" },
+    element("input", { value: tag, placeholder: "Tag or category", ariaLabel: "Tag or category" }),
+    element("input", { value: path, placeholder: "/media/movies", ariaLabel: "Folder" }));
+  row.append(element("button", { type: "button", textContent: "Remove", onclick: () => row.remove() }));
+  $("paths").append(row);
+}
+
+function keyHint() {
+  form.api_key.placeholder = keysSet[form.provider.value] ? "saved (leave empty to keep)" : "not set";
+}
+
+async function load() {
+  const s = await api("/ui/settings");
+  $("login").hidden = true; $("app").hidden = false;
+  keysSet = s.keys_set;
+  form.provider.replaceChildren(...s.providers.map(p => element("option", { value: p, textContent: p })));
+  for (const name of ["provider", "proxy_url", "concurrency", "poll_interval"]) form[name].value = s[name];
+  for (const name of ["torbox_maintenance", "remove_remote"]) form[name].checked = s[name];
+  keyHint();
+  $("base").textContent = s.download_dir;
+  $("paths").replaceChildren();
+  Object.entries(s.tag_paths).forEach(([t, p]) => pathRow(t, p));
+  $("status").textContent = (s.connected ? "Connected to " + s.provider : "Not connected: " + s.error)
+    + (s.auth ? "" : " · No password is set: anyone who can reach this page can change it.");
+  await jobs();
+}
+
+async function jobs() {
+  if ($("app").hidden) return;
+  const list = await api("/api/v2/torrents/info");
+  $("jobs").replaceChildren(...list.map(job => {
+    const act = (label, route, extra) => element("button", { type: "button", textContent: label,
+      onclick: async () => { await post("/api/v2/torrents/" + route, { hashes: job.hash, ...extra }); jobs(); } });
+    return element("div", { className: "job" },
+      element("div", { textContent: job.name }),
+      element("progress", { value: job.progress, max: 1 }),
+      element("div", { textContent: `${job.state} · ${Math.round(job.progress * 100)}% · ${job.save_path}` }),
+      act("Pause", "pause"), " ", act("Resume", "resume"), " ",
+      act("Remove", "delete", { deleteFiles: "false" }), " ",
+      element("button", { type: "button", textContent: "Remove with files", onclick: async () => {
+        if (!confirm("Delete the downloaded files of " + job.name + "?")) return;
+        await post("/api/v2/torrents/delete", { hashes: job.hash, deleteFiles: "true" }); jobs();
+      } }));
+  }));
+}
+
+form.provider.onchange = keyHint;
+$("addPath").onclick = () => pathRow();
+form.onsubmit = async event => {
+  event.preventDefault();
+  const tagPaths = {};
+  for (const row of $("paths").children) {
+    const [tag, path] = [...row.querySelectorAll("input")].map(i => i.value.trim());
+    if (tag || path) tagPaths[tag] = path;
+  }
+  const body = {
+    provider: form.provider.value, api_key: form.api_key.value, proxy_url: form.proxy_url.value,
+    torbox_maintenance: form.torbox_maintenance.checked, remove_remote: form.remove_remote.checked,
+    concurrency: Number(form.concurrency.value), poll_interval: Number(form.poll_interval.value), tag_paths: tagPaths,
+  };
+  $("saved").textContent = "Saving…";
+  try {
+    await api("/ui/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    form.api_key.value = "";
+    await load();
+    $("saved").textContent = "Saved";
+  } catch (e) { $("saved").textContent = e.message; }
+};
+$("add").onsubmit = async event => {
+  event.preventDefault();
+  try {
+    await post("/api/v2/torrents/add", new FormData(event.target));
+    event.target.reset(); $("addError").textContent = ""; jobs();
+  } catch (e) { $("addError").textContent = e.message; }
+};
+$("login").onsubmit = async event => {
+  event.preventDefault();
+  const result = await post("/api/v2/auth/login", new FormData(event.target));
+  if (result === "Ok.") load(); else $("loginError").textContent = "Wrong username or password";
+};
+load().catch(() => {});
+setInterval(() => jobs().catch(() => {}), 5000);
+</script>
+</html>

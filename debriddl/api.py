@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .paths import PathError, save_path
@@ -170,6 +171,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if url.path == "/health":
             return self.reply("ok")
+        if url.path == "/":
+            return self.page()
         params = {k: v[0] for k, v in parse_qs(url.query).items()}
         files = []
         kind = self.headers.get("Content-Type", "")
@@ -185,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.login(params)
             if not self.authorised():
                 return self.reply("Forbidden", 403)
+            if url.path == "/ui/settings":
+                return self.settings(body)
             if self.command == "GET" and route.startswith(("torrents/add", "torrents/delete", "torrents/set", "torrents/create")):
                 return self.reply("Method not allowed", 405)
             handler = ROUTES.get(route)
@@ -200,6 +205,27 @@ class Handler(BaseHTTPRequestHandler):
             message = redact(f"{type(e).__name__}: {e}")[:300]
             log.warning("%s", message)
             self.reply(message, 502)
+
+    def page(self):
+        data = (Path(__file__).parent / "ui.html").read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def settings(self, body: bytes):
+        if self.command == "POST":
+            # JSON only: another website cannot send it without a CORS preflight.
+            if self.headers.get_content_type() != "application/json":
+                return self.reply("Send JSON", 415)
+            changes = json.loads(body)
+            if not isinstance(changes, dict):
+                raise ValueError("expected an object")
+            self.server.settings.update(changes)
+        self.reply(self.server.settings.view())
 
     def login(self, params):
         config = self.server.config
@@ -411,10 +437,10 @@ ROUTES = {
 }
 
 
-def make_server(config, engine):
+def make_server(config, engine, settings):
     server = ThreadingHTTPServer((config.host, config.port), Handler)
     server.daemon_threads = True
-    server.config, server.engine = config, engine
+    server.config, server.engine, server.settings = config, engine, settings
     server.sessions = {}
     server.stop_event = engine._stop
     return server

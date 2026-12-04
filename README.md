@@ -20,6 +20,15 @@ Create the folders first so they belong to that user. See `docker-compose.yml`
 for a compose file. In Sonarr, Radarr and similar, add a **qBittorrent**
 download client pointing at this host and port.
 
+## Web UI
+
+Open `http://host:8080/` to set the provider and API key, folders per tag,
+concurrency and the other options, and to see and manage torrents. It uses the
+same login as the API. Saved options are kept in `DATA_DIR/settings.json`
+(readable only by the container user, API keys in plain text) and **override**
+the environment variables below. The login, port and `DOWNLOAD_DIR` are set only
+by environment variables. The app starts without a key so you can enter it there.
+
 ## Settings
 
 | Variable | Default | Meaning |
